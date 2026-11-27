@@ -4,10 +4,11 @@ const viteConfig = resolveConfig({}, 'build', 'production', 'production')
 
 export default {
   includeEntryExports: true,
-  include: ['files', 'dependencies', 'exports', 'types'],
+  include: ['files', 'dependencies', 'exports', 'types', 'enumMembers', 'namespaceMembers'],
   entry: ['src/main.tsx'],
-  project: ['**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}', 'src/**/*.css', '!dist/**'],
+  project: ['**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}', 'src/**/*.{css,json}', '!dist/**'],
   compilers: {
+    json: () => '',
     /**
      * @param {string} source
      * @param {string} file

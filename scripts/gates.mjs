@@ -4,8 +4,8 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { promisify } from 'node:util'
 import { ESLint } from 'eslint'
-import ts from 'typescript'
-import { checkArchitecture, projectFiles, readProject, repoPath } from './gates-arquitetura.mjs'
+import { checkArchitecture, projectFiles, repoPath } from './gates-arquitetura.mjs'
+import { projectTypes } from './gates-tipos.mjs'
 
 const root = resolve(import.meta.dirname, '..')
 const execute = promisify(execFile)
@@ -22,25 +22,6 @@ async function run(script, args, cwd) {
     if (typeof error.code !== 'number') throw error
     return { stdout: error.stdout, stderr: error.stderr, status: error.code }
   }
-}
-
-function projectTypes(app) {
-  const directory = join(root, app)
-  const { errors, options, fileNames } = readProject(directory)
-  const program = ts.createProgram({
-    rootNames: [...new Set([...fileNames, ...projectFiles(directory)])],
-    options: { ...options, allowJs: true, checkJs: true, noEmit: true },
-  })
-  return [...errors, ...ts.getPreEmitDiagnostics(program)]
-    .filter((error) => error.category === ts.DiagnosticCategory.Error)
-    .map((error) => ({
-      id: 'G1',
-      file: error.file ? repoPath(root, error.file.fileName) : app + '/tsconfig.json',
-      location: error.file && error.start !== undefined
-        ? error.file.getLineAndCharacterOfPosition(error.start).line + 1
-        : undefined,
-      detail: 'TS' + error.code + ' ' + ts.flattenDiagnosticMessageText(error.messageText, ' '),
-    }))
 }
 
 async function lint(app) {
@@ -111,9 +92,9 @@ async function unused(app) {
 
 const checks = [
   { ids: ['G3'], file: 'api/vitest.config.mts', verify: unitTests },
-  ...['api', 'web'].map((app) => ({ ids: ['G10'], file: app === 'api' ? 'api/knip.json' : 'web/knip.config.js', verify: () => unused(app) })),
+  ...['api', 'web'].map((app) => ({ ids: ['G10'], file: app + '/knip.config.js', verify: () => unused(app) })),
   ...['api', 'web'].map((app) => ({ ids: ['G2', 'G11'], file: 'eslint.config.mjs', verify: () => lint(app) })),
-  ...['api', 'web'].map((app) => ({ ids: ['G1'], file: app + '/tsconfig.json', verify: () => projectTypes(app) })),
+  ...['api', 'web'].map((app) => ({ ids: ['G1'], file: app + '/tsconfig.json', verify: () => projectTypes(root, app) })),
   {
     ids: ['G4', 'G5', 'G6', 'G7', 'G8', 'G9', 'G12', 'G13'],
     file: 'scripts/gates-arquitetura.mjs',

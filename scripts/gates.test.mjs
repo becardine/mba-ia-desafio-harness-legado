@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { copyFileSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import test from 'node:test'
 import { checkArchitecture } from './gates-arquitetura.mjs'
+import { projectTypes } from './gates-tipos.mjs'
 
-function verify(context, files) {
+function project(context, files) {
   const root = mkdtempSync(join(tmpdir(), 'balcao-arquitetura-'))
   context.after(() => rmSync(root, { recursive: true, force: true }))
 
@@ -25,7 +27,11 @@ function verify(context, files) {
     mkdirSync(dirname(join(root, file)), { recursive: true })
     writeFileSync(join(root, file), content)
   }
-  return checkArchitecture(root)
+  return root
+}
+
+function verify(context, files) {
+  return checkArchitecture(project(context, files))
     .map(({ id, file }) => id + ' ' + file)
     .sort()
 }
@@ -95,4 +101,73 @@ test('ignore generated builds but keep sources in directories with the same name
     'web/dist/assets/index.js': 'import "openai"',
     'web/src/dist/module.ts': 'import "openai"',
   }), ['G7 web/src/dist/module.ts'])
+})
+
+test('detect Node import-equals and compile-time property names for environment access', (context) => {
+  assert.deepEqual(verify(context, {
+    'api/src/runtime.ts': 'import nodeProcess = require("node:process"); export const mode = nodeProcess.env.AI_MODE',
+    'web/src/runtime.ts': 'export const url = import.meta["en" + "v"].VITE_API_URL',
+  }), ['G5 api/src/runtime.ts', 'G5 web/src/runtime.ts'])
+})
+
+test('detect layer imports in JSDoc import types and import tags', (context) => {
+  assert.deepEqual(verify(context, {
+    'api/src/domain/ticket.ts': 'export interface Ticket { id: string }',
+    'web/src/alias.js': '/** @typedef {import("../../api/src/domain/ticket").Ticket} Ticket */\nexport const id = "1"',
+    'web/src/tag.js': '/** @import { Ticket } from "../../api/src/domain/ticket" */\nexport const id = "1"',
+  }), ['G8 web/src/alias.js', 'G8 web/src/tag.js'])
+})
+
+test('detect cycles that include a JavaScript JSDoc import type', (context) => {
+  assert.deepEqual(verify(context, {
+    'api/src/services/model.js': '/** @typedef {import("./feature").Feature} Feature */\nexport const rounds = 1',
+    'api/src/services/feature.ts': 'import { rounds } from "./model"; export type Feature = typeof rounds',
+  }), ['G9 api/src/services/feature.ts', 'G9 api/src/services/model.js'])
+})
+
+test('detect fixed loopback URLs with a protocol-relative scheme', (context) => {
+  assert.deepEqual(verify(context, {
+    'web/src/local.ts': 'export const endpoint = "//localhost:4000/api/health"',
+    'web/src/remote.ts': 'export const endpoint = "//example.com:4000/api/health"',
+  }), ['G13 web/src/local.ts'])
+})
+
+test('check local type declarations even when the project skips library checking', (context) => {
+  const root = project(context, {
+    'api/tsconfig.json': '{"compilerOptions":{"strict":true,"skipLibCheck":true},"include":["src"]}',
+    'api/src/contrato.d.ts': 'export interface Ticket { payload: MissingPayload }',
+  })
+  const issues = projectTypes(root, 'api')
+  assert.deepEqual(issues.map(({ id, file, detail }) => ({ id, file, code: detail.split(' ')[0] })), [
+    { id: 'G1', file: 'api/src/contrato.d.ts', code: 'TS2304' },
+  ])
+})
+
+test('report orphan JSON and unused enum and namespace exports', (context) => {
+  const root = project(context, {
+    'api/package.json': '{"name":"fixture","private":true}',
+    'api/tsconfig.json': '{"compilerOptions":{"resolveJsonModule":true},"include":["src"]}',
+    'api/src/main.ts': [
+      'import data from "./used.json"',
+      'import { Codes, Names } from "./values"',
+      'console.log(data, Codes.Active, Names.Kept)',
+    ].join('\n'),
+    'api/src/used.json': '{"used": true}',
+    'api/src/orphan.json': '{"orphan": true}',
+    'api/src/values.ts': [
+      'export enum Codes { Active, Inactive }',
+      'export namespace Names { export const Kept = 1; export const Unused = 2 }',
+    ].join('\n'),
+  })
+  const cwd = join(root, 'api')
+  copyFileSync(new URL('../api/knip.config.js', import.meta.url), join(cwd, 'knip.config.js'))
+  const knip = join(import.meta.dirname, '../node_modules/knip/bin/knip.js')
+  const result = spawnSync(process.execPath, [knip, '--reporter', 'json', '--no-progress'], { cwd, encoding: 'utf8' })
+  assert.equal(result.status, 1, result.stderr)
+  const { issues } = JSON.parse(result.stdout)
+  assert.deepEqual(issues.flatMap(({ file, files, enumMembers, namespaceMembers }) => [
+    ...files.map(({ name }) => name),
+    ...enumMembers.map(({ name }) => file + ' ' + name),
+    ...namespaceMembers.map(({ name }) => file + ' ' + name),
+  ]).sort(), ['src/orphan.json', 'src/values.ts Inactive', 'src/values.ts Unused'])
 })

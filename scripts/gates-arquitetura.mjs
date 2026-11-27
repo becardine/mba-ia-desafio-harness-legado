@@ -38,6 +38,11 @@ function unwrap(node) {
 function literal(node) {
   node = unwrap(node)
   if (node && ts.isStringLiteralLike(node)) return node.text
+  if (node && ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.PlusToken) {
+    const left = literal(node.left)
+    const right = literal(node.right)
+    if (left !== undefined && right !== undefined) return left + right
+  }
 }
 
 function propertyName(node) {
@@ -57,9 +62,16 @@ function isIdentifier(node, name) {
   return !!node && ts.isIdentifier(node) && node.text === name
 }
 
+function isProcessModule(specifier) {
+  return specifier === 'node:process' || specifier === 'process'
+}
+
 function isProcess(node, names) {
   node = unwrap(node)
   if (node && ts.isIdentifier(node)) return names.has(node.text)
+  if (node && ts.isCallExpression(node) && isIdentifier(node.expression, 'require')) {
+    return isProcessModule(literal(node.arguments[0]))
+  }
   const [object, name] = member(node)
   return name === 'process' && (isIdentifier(object, 'global') || isIdentifier(object, 'globalThis'))
 }
@@ -88,12 +100,14 @@ function readsEnvironment(node, isEnvironmentHost) {
 function fixedLocalAddress(node) {
   if (!ts.isStringLiteralLike(node) && !ts.isTemplateHead(node)
     && !ts.isTemplateMiddle(node) && !ts.isTemplateTail(node)) return
-  if (/https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\]):[0-9]+\b/i.test(node.text)) return 'URL de loopback com porta fixa'
+  if (/(?:https?:)?\/\/(?:localhost|127\.0\.0\.1|\[::1\]):[0-9]+\b/i.test(node.text)) return 'URL de loopback com porta fixa'
   if (node.text.includes('/tmp/balcao/uploads')) return 'Pasta global de anexos fixa'
 }
 
 function importSpecifier(node) {
-  if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) return literal(node.moduleSpecifier)
+  if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node) || ts.isJSDocImportTag(node)) {
+    return literal(node.moduleSpecifier)
+  }
   if (ts.isImportEqualsDeclaration(node) && ts.isExternalModuleReference(node.moduleReference)) {
     return literal(node.moduleReference.expression)
   }
@@ -110,7 +124,9 @@ function importSpecifier(node) {
 function processImports(source, report) {
   const names = new Set(['process'])
   for (const node of source.statements) {
-    if (!ts.isImportDeclaration(node) || !['node:process', 'process'].includes(literal(node.moduleSpecifier))) continue
+    if (!isProcessModule(importSpecifier(node))) continue
+    if (ts.isImportEqualsDeclaration(node)) names.add(node.name.text)
+    if (!ts.isImportDeclaration(node)) continue
     const clause = node.importClause
     if (clause?.name) names.add(clause.name.text)
     const bindings = clause?.namedBindings
@@ -204,7 +220,12 @@ export function checkArchitecture(root) {
       const names = outsideConfig && app === 'api' ? processImports(source, report) : new Set()
       const isEnvironmentHost = app === 'api' ? (node) => isProcess(node, names) : isImportMeta
 
+      const visited = new WeakSet()
+
       function visit(node) {
+        if (visited.has(node)) return
+        visited.add(node)
+
         if (outsideConfig && readsEnvironment(node, isEnvironmentHost)) {
           report('G5', node, app === 'api' ? 'process.env' : 'import.meta.env')
         }
@@ -241,6 +262,7 @@ export function checkArchitecture(root) {
         }
 
         ts.forEachChild(node, visit)
+        for (const doc of node.jsDoc ?? []) visit(doc)
       }
 
       visit(source)
