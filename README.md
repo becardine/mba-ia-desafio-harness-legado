@@ -1,99 +1,108 @@
 # Balcão
 
-Central de chamados. Clientes abrem chamados, uma IA faz a triagem (categoria e prioridade) em segundo plano, atendentes assumem, respondem e resolvem, e o admin acompanha as estatísticas.
+Central de chamados com Express, Prisma, Postgres, React e Vite. O harness prepara o ambiente de cada agente e verifica as regras do projeto sem alterar o contrato HTTP.
 
-- `api/`: API em Express + Prisma e o worker de triagem.
-- `web/`: front em React + Vite.
-- `blackbox/`: testes caixa-preta da API.
+## Como rodar
 
-## Pré-requisitos
+Pré-requisitos: Git, Docker com Docker Compose e Node.js LTS >=22.12. No Windows, use WSL e crie o clone e as worktrees com o Git do WSL; misturar worktrees criadas pelo Git Windows com o Git Linux produz caminhos de metadados incompatíveis.
 
-- Node.js 22 ou superior
-- Docker com `docker compose`
-
-## Como subir
-
-Siga os passos na ordem. Cada parte roda em um terminal separado.
-
-**1.** Na raiz do projeto, suba o banco (Postgres 16 na porta 5432, banco `balcao`, usuário e senha `balcao`):
+Na raiz de um clone limpo:
 
 ```bash
-docker compose up -d
+npm run up
 ```
 
-**2.** Instale as dependências da API e crie o `.env`:
+A subida instala as dependências pelos lockfiles, ativa o hook, inicia Postgres, aplica migrations e seed e inicia API, worker e front. A saída informa os endereços da API e do front, o banco e a pasta de anexos daquela cópia. Abra o endereço do front informado. Não é preciso copiar `.env` nem informar chave de IA.
 
 ```bash
-cd api && npm install && cp .env.example .env
+npm run status
+npm run up
+npm run gates
+npm run down
 ```
 
-**3.** Ainda dentro de `api/`, rode as migrations e a seed:
+A segunda subida é idempotente. O encerramento preserva os dados e afeta somente os recursos iniciados para aquela cópia. A IA usa modo fake por padrão; o worker roda em processo separado.
+
+Para desenvolver em paralelo, partindo da primeira cópia já ligada:
 
 ```bash
-npx prisma migrate deploy && npm run seed
+git worktree add -b codex/segunda-copia ../copia-b
+cd ../copia-b
+npm run up
 ```
 
-**4.** Ainda dentro de `api/`, suba a API (porta 4000):
-
-```bash
-npm run dev
-```
-
-**5.** Em outro terminal, a partir da raiz, suba o worker de triagem:
-
-```bash
-cd api && npm run worker
-```
-
-**6.** Em outro terminal, a partir da raiz, suba o front (porta 5173):
-
-```bash
-cd web && npm install && npm run dev
-```
-
-Abra http://localhost:5173.
+Cada cópia informa suas próprias URLs. Use sempre as URLs da saída da cópia em que está trabalhando, inclusive ao testar a API. Derrube cada uma executando `npm run down` na respectiva raiz.
 
 ## Contas da seed
 
 | Papel | E-mail | Senha |
-|---|---|---|
-| admin | `admin@balcao.dev` | `Admin@123` |
-| atendente | `agente@balcao.dev` | `Agente@123` |
-| cliente | `cliente@balcao.dev` | `Cliente@123` |
+| --- | --- | --- |
+| admin | admin@balcao.dev | Admin@123 |
+| atendente | agente@balcao.dev | Agente@123 |
+| cliente | cliente@balcao.dev | Cliente@123 |
 
-## IA
+## Gates
 
-Por padrão a API usa o modo fake (`AI_MODE=fake` no `.env`), que classifica os chamados por palavras-chave e não precisa de chave nenhuma. Para usar a OpenAI, coloque `AI_MODE=openai` e preencha `OPENAI_API_KEY`.
+`npm run gates` executa todas as verificações mesmo se alguma falhar. Ao final, lista uma linha por violação com a regra e o arquivo; dependência sem uso inclui também o nome do pacote. Qualquer falha resulta em código de saída diferente de zero.
 
-## Testes
+| ID | Regra | Ferramenta |
+| --- | --- | --- |
+| G1 | Zero erros de tipo em API e web | TypeScript |
+| G2 | Lint sem erros/warnings; variáveis/imports sem uso e any explícito proibidos | ESLint e typescript-eslint |
+| G3 | Testes unitários `api/src/**/*.test.ts` passando | Vitest |
+| G4 | HTTP não importa Prisma nem repositórios | Análise AST com TypeScript e resolução de módulos |
+| G5 | Variáveis de ambiente só nas pastas config de API e web | Análise AST com TypeScript |
+| G6 | Serviços não importam HTTP, Express ou Multer, nem tipos | Análise AST com TypeScript e resolução de módulos |
+| G7 | OpenAI só é importado nas integrações da API | Análise AST com TypeScript |
+| G8 | Web não importa arquivos da API, nem tipos | Análise AST com TypeScript e resolução de módulos |
+| G9 | Nenhum ciclo de imports, inclusive de tipos | Grafo de dependências resolvidas |
+| G10 | Nenhum arquivo, export, tipo ou dependência sem uso | Knip |
+| G11 | Nenhum comentário que suprima análise | Análise dos comentários com TypeScript |
+| G12 | Domínio depende somente de domínio | Análise AST com TypeScript e resolução de módulos |
+| G13 | Sem endereços locais fixos ou pasta temporária fixa de anexos fora da configuração | Análise de literais com TypeScript |
 
-**Unitários**, dentro de `api/` (não precisam de banco):
+G11 protege os próprios gates e reforça a proibição de supressões do enunciado. As duas regras próprias são G12 e G13: G12 preserva a independência das regras e tipos do negócio; mover um erro HTTP para o domínio sem remover suas dependências apenas deslocaria o problema de camada. G13 protege o isolamento entre worktrees: uma chamada, upload ou download com URL local fixa pode atingir a cópia errada, mesmo com as portas dos servidores configuradas corretamente.
+
+Os exemplos próprios ficam fora de `src`, são aplicados temporariamente e removidos ao terminar. Os comandos abaixo conferem que a regra esperada falhou e que o arquivo foi citado:
 
 ```bash
-npm test
+npm run gates:exemplo -- G11
+npm run gates:exemplo -- G12
+npm run gates:exemplo -- G13
 ```
 
-**Integração**, dentro de `api/`. Eles usam um banco separado, `balcao_test`, que precisa ser criado e migrado na mão antes da primeira vez. Com o banco do passo 1 no ar, a partir da raiz:
+O comando de exemplo retorna zero quando confirma que o gate falhou pela regra esperada e removeu a violação.
+
+Para testar os gates com as violações do kit original, use uma árvore Git limpa:
 
 ```bash
-docker compose exec db psql -U balcao -c "CREATE DATABASE balcao_test"
-cd api
-DATABASE_URL=postgresql://balcao:balcao@localhost:5432/balcao_test npx prisma migrate deploy
-npm run test:integration
+bash kit-gates/verificar.sh . "npm run gates"
 ```
 
-**Caixa-preta**, com a API e o worker no ar (passos 4 e 5), a partir da raiz:
+O hook versionado em `.githooks/pre-commit` executa `npm run gates` antes de cada commit, incluindo tipos e lint. A subida ativa o hook automaticamente. Todos os commits deste trabalho incluem o trailer `Co-authored-by: Codex <noreply@openai.com>`.
+
+## Verificação do contrato
+
+Com a API e o worker ligados, use a suíte original sem modificá-la. Substitua `URL_DA_API` pela URL exibida por `npm run status` da cópia desejada:
 
 ```bash
-cd blackbox && npm install && npm test
+npm --prefix blackbox ci
+API_URL=URL_DA_API npm --prefix blackbox test
 ```
 
-## Problemas comuns
+Repita contra a outra cópia. Os testes de integração continuam em `api/test/integration/` e exigem banco dedicado; não fazem parte dos gates obrigatórios. Os testes unitários não precisam de banco.
 
-- **Porta 4000 ocupada**: tem outra API rodando. Descubra o processo com `lsof -i :4000` e mate com `kill -9 <pid>`.
-- **Porta 5173 ocupada**: o Vite não troca de porta sozinho. Mate o processo que está nela, do mesmo jeito.
-- **Porta 5432 ocupada**: provavelmente tem um Postgres instalado na máquina. Pare ele (`sudo service postgresql stop`) antes do passo 1.
-- **A seed falha com "Unique constraint failed"**: a seed já rodou nesse banco. Para começar do zero, rode `docker compose down -v` e volte ao passo 1.
-- **Chamado fica "Em triagem" para sempre**: o worker não está rodando. Veja o passo 5.
-- **Erro de CORS no navegador**: abra o front em `http://localhost:5173`, e não em `127.0.0.1`.
-- **Os anexos sumiram**: eles ficam em `/tmp/balcao/uploads`, que é apagado quando a máquina reinicia.
+## Decisões
+
+- Cada worktree tem identidade própria, derivada do caminho real, para seus recursos Compose. O script escolhe portas locais livres e registra o estado em `.balcao/state.json`; o banco fica na rede privada do Compose, os anexos em `.balcao/uploads/` e cada cópia tem seu worker. Nenhuma porta de outro projeto precisa ser liberada.
+- A configuração da API concentra ambiente, CORS e armazenamento. A configuração do front concentra a URL usada nas chamadas, uploads e downloads.
+- HTTP traduz requisições e respostas. Serviços recebem dados do negócio sem conhecer Express/Multer. Repositórios acessam Prisma; a composição injeta as dependências fora de HTTP.
+- A integração de IA concentra o cliente OpenAI; o modo fake e os textos de resposta do contrato são preservados.
+- Tipos substituem any; ciclos são quebrados; arquivos, exports e dependências realmente sem uso são removidos. Não há supressões nem exclusões de fontes para fazer os gates passarem.
+- Seed idempotente preserva contas e não duplica os dados iniciais a cada subida.
+- `AGENTS.md` é um índice curto; `CLAUDE.md` aponta para ele. Detalhes operacionais ficam aqui e os critérios completos em `ENUNCIADO.md`.
+- Agentes trabalharam em worktrees separadas, com propriedade de arquivos delimitada e integração de commits revisada pelo coordenador.
+
+## Registro de incidentes
+
+Veja [docs/incidentes.md](docs/incidentes.md) para erros reais dos agentes, prevenção incorporada ao harness e commits correspondentes.
