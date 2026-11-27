@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { copyFileSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import test from 'node:test'
+import { fileURLToPath } from 'node:url'
 import { checkArchitecture } from './gates-arquitetura.mjs'
 import { projectTypes } from './gates-tipos.mjs'
+import { unusedWebAssets } from './gates-assets.mjs'
 
 function project(context, files) {
   const root = mkdtempSync(join(tmpdir(), 'balcao-arquitetura-'))
@@ -180,4 +182,34 @@ test('check syntactic errors in JSON loaded by the TypeScript program', (context
   })
   const issues = projectTypes(root, 'api')
   assert.ok(issues.some(({ id, file }) => id === 'G1' && file === 'api/src/info.json'), JSON.stringify(issues))
+})
+
+test('report orphan web assets while preserving real imports, CSS URLs and HTML assets', async (context) => {
+  const icon = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><path d="M0 0h1v1H0z"/></svg>'
+  const root = project(context, {
+    'web/package.json': '{"name":"fixture","private":true,"type":"module"}',
+    'web/index.html': '<link rel="icon" href="/src/assets/html.svg"><script type="module" src="/src/main.ts"></script>',
+    'web/src/main.ts': [
+      'import url from "./assets/script.svg"',
+      'import inline from "./assets/inline.svg?inline"',
+      'import "./style.css"',
+      'console.log(url, inline)',
+    ].join('\n'),
+    'web/src/style.css': 'main { background: url("./assets/css.svg") }',
+    'web/src/assets/html.svg': icon,
+    'web/src/assets/script.svg': icon,
+    'web/src/assets/inline.svg': icon,
+    'web/src/assets/css.svg': icon,
+    'web/src/assets/orphan.svg': icon,
+    'web/src/assets/orphan.txt': 'arquivo sem referência',
+  })
+  const web = join(root, 'web')
+  symlinkSync(fileURLToPath(new URL('../web/node_modules', import.meta.url)), join(web, 'node_modules'), 'junction')
+
+  const issues = await unusedWebAssets(root)
+  assert.deepEqual(issues.map(({ id, file }) => id + ' ' + file).sort(), [
+    'G10 web/src/assets/orphan.svg',
+    'G10 web/src/assets/orphan.txt',
+  ])
+  assert.equal(existsSync(join(web, 'dist')), false)
 })

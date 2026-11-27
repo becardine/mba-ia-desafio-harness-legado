@@ -90,8 +90,17 @@ async function unused(app) {
   return issues
 }
 
+async function unusedWebAssets() {
+  const { status, stdout, stderr } = await run(
+    join(root, 'scripts/gates-assets.mjs'), [root], root,
+  )
+  if (status !== 0) throw new Error(stderr.trim() || stdout.trim() || 'Vite sem relatório de assets.')
+  return JSON.parse(stdout)
+}
+
 const checks = [
   { ids: ['G3'], file: 'api/vitest.config.mts', verify: unitTests },
+  { ids: ['G10'], file: 'web/vite.config.ts', verify: unusedWebAssets },
   ...['api', 'web'].map((app) => ({ ids: ['G10'], file: app + '/knip.config.js', verify: () => unused(app) })),
   ...['api', 'web'].map((app) => ({ ids: ['G2', 'G11'], file: 'eslint.config.mjs', verify: () => lint(app) })),
   ...['api', 'web'].map((app) => ({ ids: ['G1'], file: app + '/tsconfig.json', verify: () => projectTypes(root, app) })),
