@@ -108,8 +108,8 @@ async function selectPorts(state) {
 }
 
 function showAddresses(state) {
-  console.log(`API      http://localhost:${state.apiPort}`)
-  console.log(`Front    http://localhost:${state.webPort}`)
+  console.log(`API      http://127.0.0.1:${state.apiPort}`)
+  console.log(`Front    http://127.0.0.1:${state.webPort}`)
   console.log(`Banco    postgresql://db:5432/balcao (projeto ${project}, volume ${project}_pgdata)`)
   console.log(`Anexos   ${uploadDir}`)
 }

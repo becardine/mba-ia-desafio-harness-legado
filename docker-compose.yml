@@ -5,7 +5,7 @@ x-balcao-api: &balcao-api
     DATABASE_URL: postgresql://balcao:balcao@db:5432/balcao
     JWT_SECRET: "${BALCAO_JWT_SECRET}"
     AI_MODE: fake
-    WEB_ORIGIN: "http://localhost:${BALCAO_WEB_PORT}"
+    WEB_ORIGIN: "http://127.0.0.1:${BALCAO_WEB_PORT}"
     UPLOAD_DIR: /app/uploads
     PORT: "4000"
     TRIAGE_INTERVAL_MS: "2000"
@@ -69,7 +69,7 @@ services:
     init: true
     command: [npm, run, dev, --, --host, 0.0.0.0]
     environment:
-      VITE_API_URL: "http://localhost:${BALCAO_API_PORT}"
+      VITE_API_URL: "http://127.0.0.1:${BALCAO_API_PORT}"
     depends_on:
       api:
         condition: service_healthy
