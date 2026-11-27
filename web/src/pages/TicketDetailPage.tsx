@@ -14,9 +14,9 @@ import {
 } from '../api/tickets'
 import StatusBadge from '../components/StatusBadge'
 import { categoryLabels, formatBytes, formatDate, priorityLabels } from '../utils/format'
-import type { TicketCategory, TicketPriority, TriageStatus } from '../../../api/src/domain/ticket'
+import { API_URL } from '../config/env'
 
-function triageText(triageStatus: TriageStatus, category: TicketCategory | null, priority: TicketPriority | null) {
+function triageText({ triageStatus, category, priority }: TicketDetail) {
   if (triageStatus === 'pending') return 'Em triagem'
   if (triageStatus === 'failed') return 'Triagem falhou'
   return `${categoryLabels[category || ''] || '-'} / prioridade ${priorityLabels[priority || ''] || '-'}`
@@ -34,7 +34,7 @@ export default function TicketDetailPage() {
   const load = useCallback(() => {
     getTicket(id!)
       .then(setTicket)
-      .catch((err) => setError(err.message))
+      .catch((err: unknown) => setError(err instanceof Error ? err.message : ''))
   }, [id])
 
   useEffect(() => {
@@ -52,8 +52,8 @@ export default function TicketDetailPage() {
     try {
       await action()
       load()
-    } catch (err: any) {
-      setActionError(err.message)
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : '')
     }
   }
 
@@ -70,8 +70,8 @@ export default function TicketDetailPage() {
     try {
       const data = await suggestReply(id!)
       setBody(data.suggestion)
-    } catch (err: any) {
-      setActionError(err.message)
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : '')
     }
   }
 
@@ -86,8 +86,7 @@ export default function TicketDetailPage() {
   }
 
   async function handleDownload(attachment: Attachment) {
-    const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:4000'
-    const res = await fetch(`${apiUrl}/api/attachments/${attachment.id}/download`, {
+    const res = await fetch(`${API_URL}/api/attachments/${attachment.id}/download`, {
       headers: { Authorization: `Bearer ${getToken()}` },
     })
     if (!res.ok) {
@@ -113,7 +112,7 @@ export default function TicketDetailPage() {
     <div>
       <h1>{ticket.title}</h1>
       <p>
-        <StatusBadge status={ticket.status} /> &nbsp; {triageText(ticket.triageStatus, ticket.category, ticket.priority)}
+        <StatusBadge status={ticket.status} /> &nbsp; {triageText(ticket)}
       </p>
       <p className="muted">Aberto em {formatDate(ticket.createdAt)}</p>
       <p style={{ whiteSpace: 'pre-wrap' }}>{ticket.description}</p>

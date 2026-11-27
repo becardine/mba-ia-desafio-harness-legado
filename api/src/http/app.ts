@@ -1,22 +1,37 @@
-import express from 'express'
 import cors from 'cors'
-import healthRoutes from './routes/health'
-import authRoutes from './routes/auth'
-import ticketRoutes from './routes/tickets'
-import attachmentRoutes from './routes/attachments'
-import statsRoutes from './routes/stats'
+import express from 'express'
+import { env } from '../config/env'
+import type { AttachmentService } from '../services/attachment-service'
+import type { AuthService } from '../services/auth-service'
+import type { TicketService } from '../services/ticket-service'
 import { errorHandler, notFoundHandler } from './errors'
+import { createAttachmentRoutes } from './routes/attachments'
+import { createAuthRoutes } from './routes/auth'
+import { createHealthRoutes } from './routes/health'
+import statsRoutes from './routes/stats'
+import { createTicketRoutes } from './routes/tickets'
 
-export const app = express()
+type Dependencies = {
+  auth: AuthService
+  tickets: TicketService
+  attachments: AttachmentService
+  checkDatabase: () => Promise<unknown>
+}
 
-app.use(cors({ origin: 'http://localhost:5173' }))
-app.use(express.json())
+export function createApp({ auth, tickets, attachments, checkDatabase }: Dependencies) {
+  const app = express()
 
-app.use('/api/health', healthRoutes)
-app.use('/api/auth', authRoutes)
-app.use('/api/tickets', ticketRoutes)
-app.use('/api/attachments', attachmentRoutes)
-app.use('/api/stats', statsRoutes)
+  app.use(cors({ origin: env.WEB_ORIGIN }))
+  app.use(express.json())
 
-app.use(notFoundHandler)
-app.use(errorHandler)
+  app.use('/api/health', createHealthRoutes(checkDatabase))
+  app.use('/api/auth', createAuthRoutes(auth))
+  app.use('/api/tickets', createTicketRoutes(tickets, attachments, auth))
+  app.use('/api/attachments', createAttachmentRoutes(attachments))
+  app.use('/api/stats', statsRoutes)
+
+  app.use(notFoundHandler)
+  app.use(errorHandler)
+
+  return app
+}

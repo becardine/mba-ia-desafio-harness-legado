@@ -1,139 +1,135 @@
 import { Router } from 'express'
 import multer from 'multer'
-import OpenAI from 'openai'
-import { asyncHandler, HttpError } from '../errors'
-import { requireAuth } from '../middlewares/auth'
-import { TicketService } from '../../services/ticket-service'
-import { ticketRepository } from '../../repositories/ticket-repository'
-import { replyRepository } from '../../repositories/reply-repository'
-import { attachmentRepository } from '../../repositories/attachment-repository'
-import { AttachmentService } from '../../services/attachment-service'
-import { userRepository } from '../../repositories/user-repository'
+import { DomainError } from '../../domain/errors'
+import type { Reply, Ticket } from '../../domain/ticket'
+import { suggestReply } from '../../integrations/ai-client'
+import type { AttachmentService } from '../../services/attachment-service'
+import type { AuthService } from '../../services/auth-service'
+import type { TicketService } from '../../services/ticket-service'
+import { asyncHandler } from '../errors'
+import { getAuthenticatedUser, requireAuth } from '../middlewares/auth'
 
-const router = Router()
-const ticketService = new TicketService(ticketRepository, replyRepository)
-const attachmentService = new AttachmentService(attachmentRepository, ticketService)
 const upload = multer({ storage: multer.memoryStorage() })
 
-export function toTicketJson(t: any) {
+function toTicketJson(ticket: Ticket) {
   return {
-    id: t.id,
-    title: t.title,
-    description: t.description,
-    status: t.status,
-    category: t.category,
-    priority: t.priority,
-    triageStatus: t.triageStatus,
-    customerId: t.customerId,
-    assigneeId: t.assigneeId,
-    createdAt: t.createdAt.toISOString(),
-    updatedAt: t.updatedAt.toISOString(),
+    id: ticket.id,
+    title: ticket.title,
+    description: ticket.description,
+    status: ticket.status,
+    category: ticket.category,
+    priority: ticket.priority,
+    triageStatus: ticket.triageStatus,
+    customerId: ticket.customerId,
+    assigneeId: ticket.assigneeId,
+    createdAt: ticket.createdAt.toISOString(),
+    updatedAt: ticket.updatedAt.toISOString(),
   }
 }
 
-function toReplyJson(r: any) {
+function toReplyJson(reply: Reply) {
   return {
-    id: r.id,
-    ticketId: r.ticketId,
-    authorId: r.authorId,
-    body: r.body,
-    createdAt: r.createdAt.toISOString(),
-    author: r.author,
+    id: reply.id,
+    ticketId: reply.ticketId,
+    authorId: reply.authorId,
+    body: reply.body,
+    createdAt: reply.createdAt.toISOString(),
+    author: reply.author,
   }
 }
 
-router.use(requireAuth)
+export function createTicketRoutes(
+  ticketService: TicketService,
+  attachmentService: AttachmentService,
+  authService: AuthService,
+) {
+  const router = Router()
+  router.use(requireAuth)
 
-router.get(
-  '/',
-  asyncHandler(async (req, res) => {
-    const result = await ticketService.list(req.user, req.query)
-    res.json({ ...result, items: result.items.map(toTicketJson) })
-  }),
-)
+  router.get(
+    '/',
+    asyncHandler(async (req, res) => {
+      const result = await ticketService.list(getAuthenticatedUser(req), req.query)
+      res.json({ ...result, items: result.items.map(toTicketJson) })
+    }),
+  )
 
-router.post(
-  '/',
-  asyncHandler(async (req, res) => {
-    const ticket = await ticketService.create(req.user, req.body)
-    res.status(201).json(toTicketJson(ticket))
-  }),
-)
+  router.post(
+    '/',
+    asyncHandler(async (req, res) => {
+      const ticket = await ticketService.create(getAuthenticatedUser(req), req.body)
+      res.status(201).json(toTicketJson(ticket))
+    }),
+  )
 
-router.get(
-  '/:id',
-  asyncHandler(async (req, res) => {
-    const ticket = await ticketService.getDetails(req.user, req.params.id)
-    res.json({
-      ...toTicketJson(ticket),
-      replies: ticket.replies.map(toReplyJson),
-      attachments: ticket.attachments,
-    })
-  }),
-)
-
-router.post(
-  '/:id/assign',
-  asyncHandler(async (req, res) => {
-    const ticket = await ticketService.assign(req.user, req.params.id)
-    res.json(toTicketJson(ticket))
-  }),
-)
-
-router.post(
-  '/:id/resolve',
-  asyncHandler(async (req, res) => {
-    const ticket = await ticketService.resolve(req.user, req.params.id)
-    res.json(toTicketJson(ticket))
-  }),
-)
-
-router.post(
-  '/:id/replies',
-  asyncHandler(async (req, res) => {
-    const reply = await ticketService.addReply(req.user, req.params.id, req.body)
-    res.status(201).json(toReplyJson(reply))
-  }),
-)
-
-router.post(
-  '/:id/attachments',
-  upload.single('file'),
-  asyncHandler(async (req, res) => {
-    const attachment = await attachmentService.upload(req, req.params.id)
-    res.status(201).json(attachment)
-  }),
-)
-
-router.post(
-  '/:id/suggest-reply',
-  asyncHandler(async (req, res) => {
-    if (req.user.role === 'customer') {
-      throw new HttpError(403, 'forbidden', 'Só atendentes e admins podem pedir sugestão')
-    }
-    const ticket = await ticketService.getById(req.user, req.params.id)
-    const customer = await userRepository.findById(ticket.customerId)
-    const customerName = customer ? customer.name : 'cliente'
-
-    if (process.env.AI_MODE === 'openai') {
-      const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY })
-      const completion = await openai.chat.completions.create({
-        model: 'gpt-4o-mini',
-        messages: [
-          {
-            role: 'system',
-            content: 'Você é um atendente de suporte. Escreva uma resposta curta e educada, em português, para o chamado.',
-          },
-          { role: 'user', content: `Cliente: ${customerName}\nTítulo: ${ticket.title}\n\n${ticket.description}` },
-        ],
+  router.get(
+    '/:id',
+    asyncHandler(async (req, res) => {
+      const ticket = await ticketService.getDetails(getAuthenticatedUser(req), req.params.id)
+      res.json({
+        ...toTicketJson(ticket),
+        replies: ticket.replies.map(toReplyJson),
+        attachments: ticket.attachments,
       })
-      return res.json({ suggestion: completion.choices[0].message.content })
-    }
+    }),
+  )
 
-    res.json({
-      suggestion: `Olá, ${customerName}! Recebemos o seu chamado "${ticket.title}" e a nossa equipe já está analisando.`,
-    })
-  }),
-)
+  router.post(
+    '/:id/assign',
+    asyncHandler(async (req, res) => {
+      const ticket = await ticketService.assign(getAuthenticatedUser(req), req.params.id)
+      res.json(toTicketJson(ticket))
+    }),
+  )
 
-export default router
+  router.post(
+    '/:id/resolve',
+    asyncHandler(async (req, res) => {
+      const ticket = await ticketService.resolve(getAuthenticatedUser(req), req.params.id)
+      res.json(toTicketJson(ticket))
+    }),
+  )
+
+  router.post(
+    '/:id/replies',
+    asyncHandler(async (req, res) => {
+      const reply = await ticketService.addReply(getAuthenticatedUser(req), req.params.id, req.body)
+      res.status(201).json(toReplyJson(reply))
+    }),
+  )
+
+  router.post(
+    '/:id/attachments',
+    upload.single('file'),
+    asyncHandler(async (req, res) => {
+      const file = req.file && {
+        originalName: req.file.originalname,
+        mimeType: req.file.mimetype,
+        sizeBytes: req.file.size,
+        buffer: req.file.buffer,
+      }
+      const attachment = await attachmentService.upload(getAuthenticatedUser(req), req.params.id, file)
+      res.status(201).json(attachment)
+    }),
+  )
+
+  router.post(
+    '/:id/suggest-reply',
+    asyncHandler(async (req, res) => {
+      const user = getAuthenticatedUser(req)
+      if (user.role === 'customer') {
+        throw new DomainError(403, 'forbidden', 'Só atendentes e admins podem pedir sugestão')
+      }
+      const ticket = await ticketService.getById(user, req.params.id)
+      const customer = await authService.findPublicUser(ticket.customerId)
+      const suggestion = await suggestReply({
+        customerName: customer ? customer.name : 'cliente',
+        title: ticket.title,
+        description: ticket.description,
+      })
+      res.json({ suggestion })
+    }),
+  )
+
+  return router
+}
