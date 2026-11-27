@@ -8,7 +8,8 @@
     "types"
   ],
   "project": [
-    "**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"
+    "**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}",
+    "!dist/**"
   ],
   "entry": [
     "src/main.ts",

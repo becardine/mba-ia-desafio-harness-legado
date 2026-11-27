@@ -111,7 +111,7 @@ async function unused(app) {
 
 const checks = [
   { ids: ['G3'], file: 'api/vitest.config.mts', verify: unitTests },
-  ...['api', 'web'].map((app) => ({ ids: ['G10'], file: app + '/knip.json', verify: () => unused(app) })),
+  ...['api', 'web'].map((app) => ({ ids: ['G10'], file: app === 'api' ? 'api/knip.json' : 'web/knip.config.js', verify: () => unused(app) })),
   ...['api', 'web'].map((app) => ({ ids: ['G2', 'G11'], file: 'eslint.config.mjs', verify: () => lint(app) })),
   ...['api', 'web'].map((app) => ({ ids: ['G1'], file: app + '/tsconfig.json', verify: () => projectTypes(app) })),
   {

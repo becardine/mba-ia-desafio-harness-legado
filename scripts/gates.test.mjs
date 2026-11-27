@@ -89,3 +89,10 @@ test('detect fixed loopback ports and the shared uploads path outside config', (
     'G13 web/src/suffix.ts',
   ])
 })
+
+test('ignore generated builds but keep sources in directories with the same name', (context) => {
+  assert.deepEqual(verify(context, {
+    'web/dist/assets/index.js': 'import "openai"',
+    'web/src/dist/module.ts': 'import "openai"',
+  }), ['G7 web/src/dist/module.ts'])
+})
