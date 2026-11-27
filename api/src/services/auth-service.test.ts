@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { DomainError } from '../domain/errors'
 import type { User } from '../domain/user'
 import type { NewUser, UserRepository } from '../repositories/user-repository'
 import { AuthService } from './auth-service'
@@ -31,7 +32,13 @@ describe('AuthService', () => {
   it('recusa e-mail repetido', async () => {
     const service = new AuthService(new FakeUserRepository())
     await service.register({ name: 'Maria', email: 'maria@x.com', password: '12345678' })
-    await expect(service.register({ name: 'Outra', email: 'maria@x.com', password: '12345678' })).rejects.toMatchObject({ status: 409, code: 'email_taken', message: 'E-mail já cadastrado' })
+    const registration = service.register({ name: 'Outra', email: 'maria@x.com', password: '12345678' })
+    await expect(registration).rejects.toMatchObject({
+      status: 409,
+      code: 'email_taken',
+      message: 'E-mail já cadastrado',
+    })
+    await expect(registration).rejects.toBeInstanceOf(DomainError)
   })
 
   it('faz login com a senha certa e recusa a errada', async () => {
@@ -39,6 +46,12 @@ describe('AuthService', () => {
     await service.register({ name: 'Maria', email: 'maria@x.com', password: '12345678' })
     const user = await service.login({ email: 'maria@x.com', password: '12345678' })
     expect(user.email).toBe('maria@x.com')
-    await expect(service.login({ email: 'maria@x.com', password: 'errada123' })).rejects.toMatchObject({ status: 401, code: 'invalid_credentials', message: 'E-mail ou senha inválidos' })
+    const login = service.login({ email: 'maria@x.com', password: 'errada123' })
+    await expect(login).rejects.toMatchObject({
+      status: 401,
+      code: 'invalid_credentials',
+      message: 'E-mail ou senha inválidos',
+    })
+    await expect(login).rejects.toBeInstanceOf(DomainError)
   })
 })
