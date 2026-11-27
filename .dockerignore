@@ -1,0 +1,6 @@
+.git
+.balcao
+**/.env
+**/.env.*
+**/dist
+**/node_modules

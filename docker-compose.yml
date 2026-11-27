@@ -1,3 +1,15 @@
+x-balcao-api: &balcao-api
+  image: "${COMPOSE_PROJECT_NAME}-api"
+  init: true
+  environment:
+    DATABASE_URL: postgresql://balcao:balcao@db:5432/balcao
+    JWT_SECRET: "${BALCAO_JWT_SECRET}"
+    AI_MODE: fake
+    WEB_ORIGIN: "http://localhost:${BALCAO_WEB_PORT}"
+    UPLOAD_DIR: /app/uploads
+    PORT: "4000"
+    TRIAGE_INTERVAL_MS: "2000"
+
 services:
   db:
     image: postgres:16
@@ -5,10 +17,69 @@ services:
       POSTGRES_USER: balcao
       POSTGRES_PASSWORD: balcao
       POSTGRES_DB: balcao
-    ports:
-      - "5432:5432"
+    healthcheck:
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, balcao, -d, balcao]
+      interval: 2s
+      timeout: 3s
+      retries: 20
     volumes:
       - pgdata:/var/lib/postgresql/data
+
+  setup:
+    <<: *balcao-api
+    command: [sh, -c, "npm exec -- prisma migrate deploy && npm run seed"]
+    depends_on:
+      db:
+        condition: service_healthy
+
+  api:
+    <<: *balcao-api
+    build:
+      context: .
+      dockerfile: docker/api.Dockerfile
+    command: [npm, start]
+    depends_on:
+      setup:
+        condition: service_completed_successfully
+    ports:
+      - "127.0.0.1:${BALCAO_API_PORT}:4000"
+    volumes:
+      - type: bind
+        source: "${BALCAO_UPLOAD_DIR}"
+        target: /app/uploads
+        bind:
+          create_host_path: false
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:4000/api/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+  worker:
+    <<: *balcao-api
+    command: [npm, run, worker]
+    depends_on:
+      setup:
+        condition: service_completed_successfully
+
+  web:
+    build:
+      context: .
+      dockerfile: docker/web.Dockerfile
+    init: true
+    command: [npm, run, dev, --, --host, 0.0.0.0]
+    environment:
+      VITE_API_URL: "http://localhost:${BALCAO_API_PORT}"
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${BALCAO_WEB_PORT}:5173"
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:5173/').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
 
 volumes:
   pgdata:
