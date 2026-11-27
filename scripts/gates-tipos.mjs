@@ -1,4 +1,4 @@
-import { join } from 'node:path'
+import { isAbsolute, join } from 'node:path'
 import ts from 'typescript'
 import { projectFiles, readProject, repoPath } from './gates-arquitetura.mjs'
 
@@ -11,14 +11,13 @@ export function projectTypes(root, app) {
     options: { ...options, allowJs: true, checkJs: true, noEmit: true, skipLibCheck: false },
   })
 
-  // Types from dependencies remain available to resolve imports. Request diagnostics
-  // on project files so our own declarations are checked without linting external types.
+  // The program also loads files such as JSON through imports. Check every
+  // project source, including declarations, while using libraries for resolution.
   const diagnostics = [...errors, ...program.getOptionsDiagnostics(), ...program.getGlobalDiagnostics()]
-  for (const name of rootNames) {
-    const file = program.getSourceFile(name)
-    if (file) {
-      diagnostics.push(...program.getSyntacticDiagnostics(file), ...program.getSemanticDiagnostics(file))
-    }
+  for (const file of program.getSourceFiles()) {
+    const path = repoPath(directory, file.fileName)
+    if (isAbsolute(path) || path.startsWith('../') || path.startsWith('node_modules/') || path.startsWith('dist/')) continue
+    diagnostics.push(...program.getSyntacticDiagnostics(file), ...program.getSemanticDiagnostics(file))
   }
 
   return diagnostics.filter((error) => error.category === ts.DiagnosticCategory.Error)

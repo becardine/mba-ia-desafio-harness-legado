@@ -171,3 +171,13 @@ test('report orphan JSON and unused enum and namespace exports', (context) => {
     ...namespaceMembers.map(({ name }) => file + ' ' + name),
   ]).sort(), ['src/orphan.json', 'src/values.ts Inactive', 'src/values.ts Unused'])
 })
+
+test('check syntactic errors in JSON loaded by the TypeScript program', (context) => {
+  const root = project(context, {
+    'api/tsconfig.json': '{"compilerOptions":{"module":"commonjs","esModuleInterop":true,"resolveJsonModule":true},"include":["src"]}',
+    'api/src/main.ts': 'import data from "./info.json"; console.log(data)',
+    'api/src/info.json': '{"example":}',
+  })
+  const issues = projectTypes(root, 'api')
+  assert.ok(issues.some(({ id, file }) => id === 'G1' && file === 'api/src/info.json'), JSON.stringify(issues))
+})
