@@ -56,6 +56,13 @@ function writeState(state) {
   renameSync(temporary, stateFile)
 }
 
+function requireSupportedNode() {
+  const [major, minor] = process.versions.node.split('.').map(Number)
+  if (major < 22 || (major === 22 && minor < 12)) {
+    throw new Error(`Use Node.js 22.12 ou uma versão LTS mais recente. Versão atual ${process.version}.`)
+  }
+}
+
 function installDependencies() {
   for (const directory of [root, join(root, 'api'), join(root, 'web')]) {
     run('npm', ['ci', '--no-audit', '--no-fund'], { cwd: directory })
@@ -107,6 +114,7 @@ function showAddresses(state) {
 }
 
 async function up() {
+  requireSupportedNode()
   run('git', ['rev-parse', '--show-toplevel'], { capture: true })
   run('docker', ['compose', 'version'], { capture: true })
   mkdirSync(uploadDir, { recursive: true })
