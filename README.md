@@ -56,7 +56,7 @@ Cada cópia informa suas próprias URLs. Use sempre as URLs da saída da cópia 
 | G7 | OpenAI só é importado nas integrações da API | Análise AST com TypeScript |
 | G8 | Web não importa arquivos da API, nem tipos | Análise AST com TypeScript e resolução de módulos |
 | G9 | Nenhum ciclo de imports, inclusive de tipos | Grafo de dependências resolvidas |
-| G10 | Nenhum arquivo, export, tipo ou dependência sem uso | Knip |
+| G10 | Nenhum arquivo, export, tipo ou dependência sem uso | Knip e grafo de assets do Vite |
 | G11 | Nenhum comentário que suprima análise | Análise dos comentários com TypeScript |
 | G12 | Domínio depende somente de domínio | Análise AST com TypeScript e resolução de módulos |
 | G13 | Sem endereços locais fixos ou pasta temporária fixa de anexos fora da configuração | Análise de literais com TypeScript |
@@ -72,6 +72,8 @@ npm run gates:exemplo -- G13
 ```
 
 O comando de exemplo retorna zero quando confirma que o gate falhou pela regra esperada e removeu a violação.
+
+A análise de assets usa um build virtual do Vite, sem gravar a saída. Uma limitação conhecida é o possível falso positivo de arquivo órfão para recursos com `?inline` explícito em CSS ou HTML; imports JS com `?inline` e o inlining automático por tamanho estão cobertos. O front atual não usa o caso limitado.
 
 Para testar os gates com as violações do kit original, use uma árvore Git limpa:
 
@@ -106,3 +108,7 @@ Repita contra a outra cópia. Os testes de integração continuam em `api/test/i
 ## Registro de incidentes
 
 Veja [docs/incidentes.md](docs/incidentes.md) para erros reais dos agentes, prevenção incorporada ao harness e commits correspondentes.
+
+## Validação da entrega
+
+Veja [docs/validacao.md](docs/validacao.md) para os resultados das duas worktrees, do blackbox oficial, do kit de gates, do hook e da revisão final.
