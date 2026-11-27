@@ -67,6 +67,7 @@ function installDependencies() {
   for (const directory of [root, join(root, 'api'), join(root, 'web')]) {
     run('npm', ['ci', '--no-audit', '--no-fund'], { cwd: directory })
   }
+  run('npm', ['exec', '--', 'prisma', 'generate'], { cwd: join(root, 'api') })
 }
 
 function listen(port) {
